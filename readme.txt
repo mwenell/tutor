@@ -5,7 +5,7 @@ Tags: lms, course, elearning, education, learning management system
 Requires at least: 5.3
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 4.0.8
+Stable tag: 4.0.9-uniwaves
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -337,6 +337,18 @@ Tutor LMS allows you to offer certificates to your students upon course completi
 
 
 == Changelog ==
+
+= 4.0.9-uniwaves - 18 Sep, 2026
+
+Fix: WordPress Multisite table names (global users/usermeta vs per-site Tutor tables).
+Fix: dbDelta schemas (named KEYs, no FOREIGN KEY name collisions across blogs).
+Fix: Quiz attempt migrator no longer fatals on sites without Tutor tables.
+Fix: REST / Site Editor no longer queries missing cart tables.
+Update: Based on official Tutor LMS 4.0.9 security hardening.
+
+= 4.0.9 - 17 Sep, 2026
+
+Update: Improved overall performance and strengthened security measures.
 
 = 4.0.8 - 10 Sep, 2026
 

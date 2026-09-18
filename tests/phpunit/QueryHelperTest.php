@@ -170,4 +170,77 @@ class QueryHelperTest extends \WP_UnitTestCase {
 		$this->assertEquals( "'jhon',3,4.55,'adam'", QueryHelper::prepare_in_clause( array( 'jhon', 3, 4.55, 'adam' ) ) );
 		$this->assertEquals( '2,3,5.996', QueryHelper::prepare_in_clause( array( 2, 3, 5.996 ) ) );
 	}
+
+	/**
+	 * Test QueryHelper::prepare_table_name() never invents per-blog user tables.
+	 *
+	 * @since 4.0.5
+	 *
+	 * @return void
+	 */
+	public function test_prepare_table_name_multisite_globals() {
+		global $wpdb;
+
+		$original_prefix      = $wpdb->prefix;
+		$original_base_prefix = $wpdb->base_prefix;
+		$original_users       = $wpdb->users;
+		$original_usermeta    = $wpdb->usermeta;
+
+		$wpdb->base_prefix = 'wp_';
+		$wpdb->prefix      = 'wp_7_';
+		$wpdb->users       = 'wp_users';
+		$wpdb->usermeta    = 'wp_usermeta';
+
+		try {
+			$this->assertSame( 'wp_users', QueryHelper::prepare_table_name( 'users' ) );
+			$this->assertSame( 'wp_usermeta', QueryHelper::prepare_table_name( 'usermeta' ) );
+			$this->assertSame( 'wp_users', QueryHelper::prepare_table_name( 'wp_users' ) );
+			$this->assertSame( 'wp_users AS user_tbl', QueryHelper::prepare_table_name( 'wp_users AS user_tbl' ) );
+			$this->assertSame( 'wp_users u', QueryHelper::prepare_table_name( 'users u' ) );
+			$this->assertSame( 'wp_7_tutor_orders', QueryHelper::prepare_table_name( 'tutor_orders' ) );
+			$this->assertSame( 'wp_7_tutor_orders o', QueryHelper::prepare_table_name( 'tutor_orders o' ) );
+			$this->assertSame( 'wp_7_tutor_orders', QueryHelper::prepare_table_name( 'wp_7_tutor_orders' ) );
+
+			$this->assertStringNotContainsString( 'wp_7_users', QueryHelper::prepare_table_name( 'users' ) );
+			$this->assertStringNotContainsString( 'wp_7_wp_users', QueryHelper::prepare_table_name( 'wp_users' ) );
+			$this->assertStringNotContainsString( 'wp_7_usermeta', QueryHelper::prepare_table_name( 'usermeta' ) );
+			$this->assertStringNotContainsString( 'wp_7_wp_usermeta', QueryHelper::prepare_table_name( 'wp_usermeta' ) );
+		} finally {
+			$wpdb->prefix      = $original_prefix;
+			$wpdb->base_prefix = $original_base_prefix;
+			$wpdb->users       = $original_users;
+			$wpdb->usermeta    = $original_usermeta;
+		}
+	}
+
+	/**
+	 * Test QueryHelper::prepare_table_name() single-site prefixing.
+	 *
+	 * @since 4.0.5
+	 *
+	 * @return void
+	 */
+	public function test_prepare_table_name_single_site() {
+		global $wpdb;
+
+		$original_prefix      = $wpdb->prefix;
+		$original_base_prefix = $wpdb->base_prefix;
+		$original_users       = $wpdb->users;
+		$original_usermeta    = $wpdb->usermeta;
+
+		$wpdb->base_prefix = 'wp_';
+		$wpdb->prefix      = 'wp_';
+		$wpdb->users       = 'wp_users';
+		$wpdb->usermeta    = 'wp_usermeta';
+
+		try {
+			$this->assertSame( 'wp_users', QueryHelper::prepare_table_name( 'users' ) );
+			$this->assertSame( 'wp_tutor_orders', QueryHelper::prepare_table_name( 'tutor_orders' ) );
+		} finally {
+			$wpdb->prefix      = $original_prefix;
+			$wpdb->base_prefix = $original_base_prefix;
+			$wpdb->users       = $original_users;
+			$wpdb->usermeta    = $original_usermeta;
+		}
+	}
 }

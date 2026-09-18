@@ -1,38 +1,184 @@
-# Tutor LMS Upstream Fix Notes (v4.0.4)
+# Tutor LMS Multisite fixes — Uniwaves handoff
 
-Handoff document for Tutor LMS maintainers.
+Living document for **this fork** and for **Themeum**. It is the checklist to replay the same Multisite patch onto the next official Tutor release.
 
 | Item | Value |
 |---|---|
-| Plugin version tested | Tutor LMS **4.0.4** |
-| WordPress | **7.0.2** Multisite |
-| PHP | 7.4+ |
-| Example subsite | Blog ID `7`, prefix `wp_7_`, URL `https://esgahead.com` |
-| Main DB prefix | `wp_` (base) / site prefix `wp_N_` |
+| This release | **4.0.9-uniwaves** (18 Sep 2026) |
+| Based on official | Tutor LMS **4.0.9** |
+| Fork | https://github.com/mwenell/tutor |
+| Upstream | https://github.com/themeum/tutor |
+| Release branch | `multisite/v4.0.9` |
+| Clean official branch | `vendor/v4.0.9` (= tag `v4.0.9`) |
+| Portable patch commit | **`037852e57`** — cherry-pick this, not the later 4.0.9 overlay |
+| First Multisite commit (4.0.4 line) | `5e7cae9f4` on `fix/multisite-compatibility` |
+| WordPress | 7.x Multisite, PHP 7.4+ |
+| Example subsite | Blog ID `7`, prefix `wp_7_` |
+| Global users tables | `wp_users` / `wp_usermeta` (`$wpdb->base_prefix`) |
+| Per-site Tutor tables | `wp_N_tutor_*` (`$wpdb->prefix`) |
+| Themeum issue | https://github.com/themeum/tutor/issues/2825 (open) |
+| Themeum PR (closed) | https://github.com/themeum/tutor/pull/2758 |
+| Themeum PR target | **`dev`** only |
 
-These changes are a **small upstream patch set**, not a site-specific workaround. Do **not** invent fake `wp_N_users` / `wp_N_usermeta` tables.
+Official **4.0.9 does not include these Multisite fixes.** Do **not** invent fake `wp_N_users` / `wp_N_usermeta` tables.
 
 ---
 
-## Suggested PR order
+## Next official version
 
-1. **Issue 1** — `prepare_table_name()` (+ ValidationHelper / WithdrawModel) + unit tests  
+Use this when Themeum ships `4.0.10`, `4.1.0`, etc. Replace `X.Y.Z` with the new tag.
+
+### 1. Fetch and branch
+
+```bash
+cd /path/to/tutor
+git fetch upstream --tags --prune
+git checkout -B vendor/vX.Y.Z vX.Y.Z
+git checkout -B multisite/vX.Y.Z vX.Y.Z
+```
+
+### 2. Replay only the Multisite commit
+
+```bash
+git cherry-pick 037852e57
+```
+
+That commit is the isolated Multisite patch (11 PHP/docs files). It is **not** the 4.0.9 security files.
+
+If Git reports conflicts, open the conflicted file and keep:
+
+- **Incoming (ours / official)** for unrelated edits in the same file
+- **The Multisite behavior** described under [Issues 1–4](#issue-1--multisite-safe-table-name-resolution) below
+
+Typical conflict files if Themeum touches the same areas: `helpers/QueryHelper.php`, `classes/Tutor.php` (`create_database()`), `models/WithdrawModel.php`, `classes/Template.php`.
+
+### 3. Scan *new* official code (`v4.0.9..vX.Y.Z`)
+
+```bash
+git diff v4.0.9..vX.Y.Z -- '*.php'
+```
+
+Search the diff (and the tree) for:
+
+| Smell | Why |
+|---|---|
+| `prepare_table_name()` still using only `$wpdb->prefix` | Issue 1 regresses if they rewrite the helper |
+| `{$wpdb->prefix}users` or `{$wpdb->prefix}usermeta` | Must be `$wpdb->users` / `$wpdb->usermeta` |
+| `QueryHelper::*( 'users'` / `'usermeta'` | OK only if `prepare_table_name()` stays patched |
+| New `FOREIGN KEY` / unnamed `INDEX (` / `longtext DEFAULT` / `--` in CREATE TABLE | Issue 2 |
+| New `BatchProcessor` subclasses without `can_run()` | Issue 3 |
+| New `the_content` templates that query Tutor tables | Issue 4 |
+
+If none of those appear, cherry-pick is enough.
+
+### 4. Set the Uniwaves version string
+
+In `tutor.php` and `readme.txt`:
+
+- Plugin header `Version:` and `TUTOR_VERSION` → **`X.Y.Z-uniwaves`** (hyphen required)
+- `readme.txt` `Stable tag:` same string
+- Add a changelog bullet under `== Changelog ==`
+
+Gulp reads `Version:` with `[\d.]+(?:-[a-zA-Z0-9]+)?`, so the zip is `tutor-X.Y.Z-uniwaves.zip`.
+
+PHP `version_compare('X.Y.Z-uniwaves', 'X.Y.Z')` is **less than** official. If Tutor Pro refuses to load, keep `TUTOR_VERSION` at `X.Y.Z` and only change the plugin header.
+
+### 5. Confirm the patch set
+
+`git diff vendor/vX.Y.Z...multisite/vX.Y.Z --stat` should be the [files checklist](#files-checklist) plus version strings / this doc / tests. Not a pile of unrelated Themeum files.
+
+### 6. Build the zip
+
+This project expects **pnpm**. If you use npm, pin Rspack so Emotion 12 works:
+
+```bash
+export PATH="/Applications/MAMP/bin/php/php8.4.17/bin:$PATH"   # or any PHP 7.4+
+composer install --no-dev   # vendor/ must exist; use a PHP binary if `composer` is missing
+
+npm install --no-save @rspack/core@1.6.8 @rspack/cli@1.6.8
+npx rspack --mode=production
+```
+
+Rspack **must** print **0 errors**. Sass `if()` deprecations are noise. JS entrypoints must be large (`tutor.js` ~125 KB, `tutor-course-builder.js` ~1 MB), not ~1.5 KB stubs.
+
+Then:
+
+```bash
+npx gulp build
+mv -f tutor-X.Y.Z-uniwaves.zip /path/to/builds/
+```
+
+If Rspack 1.7+ is pulled (`swc_core` 59) with `@swc/plugin-emotion` 12, you get “failed to invoke plugin”. Pin 1.6.8 or upgrade the Emotion plugin to a `swc_core` 59-compatible release.
+
+Official 4.0.9 removed the `@TutorProQuiz` compile-time alias. Do not reintroduce a sibling `../tutor-pro` requirement.
+
+### 7. Smoke-test on Multisite (no course catalog required)
+
+On a **subsite** (not Network Admin, not blog 1):
+
+1. Install/replace the zip, network-activate.
+2. Watch the **real** PHP log (DDEV: `ddev exec tail -n 80 wp-content/debug.log` — the Mac `debug.log` may be empty/stale).
+3. Load any front/admin URL and wait for WP-Cron, or run `wp cron event run quiz_attempt_migrator --url=https://subsite.example/`.
+4. **Fail (official):** `Table '….wp_N_tutor_quiz_attempts' doesn't exist` from `QueryHelper`.
+5. **Pass (this fork):** no that fatal; no `wp_N_wp_users` / `wp_N_users`.
+6. Optional: Tutor LMS → Tools → Rest API (hits `usermeta` through QueryHelper). Optional native ecommerce: subsite Dashboard → Orders badge.
+
+---
+
+## For Themeum developers
+
+Small, generic Multisite patch. Not a site-specific workaround.
+
+### Suggested PR order (to `dev`)
+
+1. **Issue 1** — `prepare_table_name()` + ValidationHelper / WithdrawModel + unit tests  
 2. **Issue 2** — dbDelta schema cleanup in `Tutor::create_database()` + Upgrader  
-3. **Issue 3** — `BatchProcessor::can_run()` migration guards  
-4. **Issue 4** — REST `the_content` skip + CartModel soft-fail / lazy create  
+3. **Issue 3** — `BatchProcessor::can_run()`  
+4. **Issue 4** — REST `the_content` skip + CartModel lazy create  
 
-Issues 2 and 4 are related (FK-free schemas are required for Multisite table creation). Issues 1 and 3 are independent.
+Issues 2 and 4 are coupled (FK-free schemas so subsite `create_database()` can succeed). 1 and 3 are independent.
 
----
+### Summary
 
-## Summary
+| # | Status in this fork | Official 4.0.9 | Problem |
+|---|---|---|---|
+| 1 | Fixed | **Unfixed** | Blog prefix on global `users` / `usermeta` → `wp_7_usermeta`, `wp_7_wp_users` |
+| 2 | Fixed | **Unfixed** | Unnamed `INDEX`, `--` comments, TEXT defaults, `FOREIGN KEY`s; FK **names unique per database** so subsite `CREATE TABLE` fails |
+| 3 | Fixed | **Unfixed** | Cron `quiz_attempt_migrator` fatals when `wp_N_tutor_quiz_attempts` is missing |
+| 4 | Fixed | **Unfixed** | Site Editor / Patterns REST runs cart/checkout templates → missing `wp_N_tutor_carts` |
 
-| # | Status | Problem |
-|---|---|---|
-| 1 | Fixed | Blog prefix applied to global `users` / `usermeta` → `wp_7_usermeta`, `wp_7_wp_users` |
-| 2 | Fixed | `dbDelta` schemas use unnamed `INDEX`, `--` comments, TEXT defaults, `FOREIGN KEY`s → activation SQL errors; Multisite FK **name** collisions |
-| 3 | Fixed | Cron `quiz_attempt_migrator` fatals on blogs without `wp_N_tutor_quiz_attempts` |
-| 4 | Fixed | Site Editor Patterns REST loads cart/checkout → queries missing `wp_N_tutor_carts` |
+### Verified in the wild (Uniwaves, official 4.0.8)
+
+```text
+Table 'db.wp_2_tutor_quiz_attempts' doesn't exist
+made by wp-cron.php → quiz_attempt_migrator → QueryHelper::get_count
+PHP Fatal error: Uncaught Exception in helpers/QueryHelper.php
+```
+
+GitHub #2825 is the same class of bug via the Orders admin badge: `INNER JOIN wp_78_wp_users`.
+
+### Coding rules for this patch
+
+- Use `$wpdb->users`, `$wpdb->usermeta`, `$wpdb->prefix`, `$wpdb->base_prefix`. Never hardcode `wp_`.
+- Single-site must stay: `users` → `{prefix}users`.
+- Do not create per-blog copies of WordPress global tables.
+- Do not put InnoDB `FOREIGN KEY` in `dbDelta()` strings on Multisite (constraint name collision).
+- `can_run()` must **not** mark a migrator complete when tables are absent (they may appear later).
+- PHPDoc `@since`, WPCS, `Input::` for request data, `$wpdb->prepare()` / QueryHelper for SQL.
+
+### Unit tests
+
+```bash
+vendor/bin/phpunit --filter QueryHelperTest
+```
+
+| Path | What |
+|---|---|
+| `tests/phpunit/QueryHelperTest.php` | `test_prepare_table_name_multisite_globals()`, `test_prepare_table_name_single_site()` |
+| `tests/bootstrap.php` | Existing WP test bootstrap |
+| `phpunit.xml.dist` | Suite `query-helper-test` |
+
+Assert never: `wp_7_users`, `wp_7_usermeta`, `wp_7_wp_users`, `wp_7_wp_usermeta`.
 
 ---
 
@@ -40,10 +186,9 @@ Issues 2 and 4 are related (FK-free schemas are required for Multisite table cre
 
 ### Root cause
 
-`Tutor\Helpers\QueryHelper::prepare_table_name()` treated every table as blog-scoped:
+`QueryHelper::prepare_table_name()` treated every table as blog-scoped:
 
 ```php
-// BEFORE
 $table_prefix = self::get_table_prefix(); // $wpdb->prefix, e.g. wp_7_
 if ( strpos( $table_name, $table_prefix ) !== 0 ) {
     $table_name = $table_prefix . $table_name;
@@ -58,12 +203,12 @@ if ( strpos( $table_name, $table_prefix ) !== 0 ) {
 | `tutor_orders` / `tutor_orders o` | `wp_7_tutor_orders` | OK |
 | Already `wp_7_tutor_orders` | OK | OK |
 
-Affected call paths (fix **centrally** — do not patch each site):
+Call paths (fix **once** in QueryHelper):
 
 - `classes/Utils.php` → `QueryHelper::get_count( 'usermeta', … )`
-- `models/OrderModel.php` → join `"{$wpdb->users} u"`
-- `models/WithdrawModel.php` / `UserModel.php` → users joins
-- `restapi/RestAuth.php`, tools token UI → `$wpdb->usermeta`
+- `models/OrderModel.php` → join `"{$wpdb->users} u"` (Orders menu badge)
+- `models/WithdrawModel.php` / `UserModel.php`
+- `restapi/RestAuth.php`, Tools → Rest API → `$wpdb->usermeta`
 
 ### Fix — `helpers/QueryHelper.php`
 
@@ -78,54 +223,36 @@ Rewrite `prepare_table_name( string $table_name )`:
 7. Else prepend `$wpdb->prefix`.
 8. Reattach alias.
 
-Must use `$wpdb` properties (custom prefixes). Single-site must stay: `users` → `{prefix}users`, `tutor_orders` → `{prefix}tutor_orders`.
-
 ### Related call sites
 
 | File | Change |
 |---|---|
-| `helpers/ValidationHelper.php` | `has_record()`: drop local `$wpdb->prefix` prepend; pass table to `QueryHelper::get_row()` only. |
+| `helpers/ValidationHelper.php` | `has_record()`: do not prepend `$wpdb->prefix` locally; pass the table into QueryHelper only. |
 | `models/WithdrawModel.php` | `FROM {$wpdb->prefix}users` → `FROM {$wpdb->users}`. |
-| `classes/Tutor.php` | Prefer `$wpdb->users` over `$wpdb->prefix . 'users'` where users are referenced. *(FK lines later removed in Issue 2.)* |
-
-### Unit tests (recommended)
-
-| Path | Purpose |
-|---|---|
-| `tests/unit/QueryHelperPrepareTableNameTest.php` | Multisite + single-site + aliases + custom prefix |
-| `tests/bootstrap.php` | Stub `$wpdb` + `is_multisite()` |
-| `phpunit.xml.dist` | Suite config |
-| `composer.json` | Optional `phpunit/phpunit` require-dev |
-
-Assert never: `wp_7_users`, `wp_7_usermeta`, `wp_7_wp_users`, `wp_7_wp_usermeta`.
+| `classes/Tutor.php` | Prefer `$wpdb->users` over `$wpdb->prefix . 'users'` where users are referenced. |
 
 ---
 
 ## Issue 2 — dbDelta-compatible CREATE TABLE schemas
 
-### Root cause
-
-`dbDelta()` mishandles patterns in `Tutor::create_database()`:
+`dbDelta()` in `Tutor::create_database()`:
 
 | Symptom | Cause |
 |---|---|
 | `ADD KEY `` (`course_id`)` | Unnamed `INDEX (course_id)` |
-| `CHANGE COLUMN … -- comment` syntax error | Inline `--` comments on columns |
+| `CHANGE COLUMN … -- comment` | Inline `--` comments |
 | TEXT/BLOB can't have default | `answer_explanation longtext DEFAULT ''` |
 | `ADD COLUMN CONSTRAINT fk_…` | `CONSTRAINT … FOREIGN KEY` in CREATE TABLE |
-| Multisite: `Duplicate foreign key constraint name 'fk_tutor_cart_user_id'` | InnoDB FK **names are unique per database**; main site `wp_tutor_carts` blocks `wp_7_tutor_carts` with the same constraint name → **subsite tables fail to create** (feeds Issue 4) |
+| `Duplicate foreign key constraint name 'fk_tutor_cart_user_id'` | InnoDB FK names are unique **per database**; main site blocks subsite |
 
 ### Fix — `classes/Tutor.php` (`create_database()`)
 
-1. `INDEX (col)` → `KEY col (col)` (quiz attempts, earnings, …).
-2. Remove all inline `-- …` comments from CREATE TABLE lines (orders, order items, coupons, …). Keep `COMMENT '…'` if needed.
-3. `answer_explanation longtext DEFAULT ''` → `answer_explanation longtext`.
-4. `method_data text DEFAULT NULL` → `method_data text`.
-5. **Remove all** `CONSTRAINT … FOREIGN KEY …` from dbDelta schemas. Keep `KEY` indexes. Enforce relations in PHP if needed.
+1. `INDEX (col)` → `KEY col (col)`.
+2. Remove inline `-- …` comments. Keep `COMMENT '…'` if needed.
+3. Drop `DEFAULT ''` / `DEFAULT NULL` on TEXT/BLOB.
+4. **Remove all** `CONSTRAINT … FOREIGN KEY …`. Keep `KEY` indexes. Enforce relations in PHP.
 
-Remove FK constraints from:
-
-| Table | Constraint name(s) |
+| Table | Constraint name(s) to remove |
 |---|---|
 | `tutor_ordermeta` | `fk_tutor_ordermeta_order_id` |
 | `tutor_order_items` | `fk_tutor_order_item_order_id` |
@@ -136,99 +263,47 @@ Remove FK constraints from:
 
 ### Fix — `classes/Upgrader.php` (`upgrade_to_3_8_0()`)
 
-Remove `CONSTRAINT fk_tutor_itemmeta FOREIGN KEY …` from `tutor_order_itemmeta` CREATE TABLE.
+Remove `CONSTRAINT fk_tutor_itemmeta FOREIGN KEY …` from `tutor_order_itemmeta`.
 
 ### Recovery after deploy
 
 ```bash
-wp --url=<subsite-url> eval 'TUTOR\Tutor::create_database();' --allow-root
+wp --url=<subsite-url> eval 'TUTOR\Tutor::create_database();'
 ```
 
 ---
 
 ## Issue 3 — Migration cron fatal without Tutor tables
 
-### Root cause
-
-Network-activated Tutor loads on every blog. `migrations/Migration.php` schedules unfinished migrators. Cron:
+Network-activated Tutor loads on every blog. Unfinished migrators run via WP-Cron:
 
 ```text
-wp-cron.php
-  → quiz_attempt_migrator
-  → BatchProcessor::process_batch
-  → QuizAttemptMigrator::get_total_items
-  → QueryHelper::get_count( 'tutor_quiz_attempts' )
-```
-
-On blogs without tables (e.g. blog 6):
-
-```text
-Table 'wordpress.wp_6_tutor_quiz_attempts' doesn't exist
-Uncaught Exception in QueryHelper.php (get_count)
+wp-cron.php → quiz_attempt_migrator → BatchProcessor::process_batch
+  → QuizAttemptMigrator::get_total_items → QueryHelper::get_count( 'tutor_quiz_attempts' )
 ```
 
 ### Fix
 
-**`migrations/BatchProcessor.php`**
+**`migrations/BatchProcessor.php`** — add `can_run()` (default `true`). `schedule()` and `process_batch()` return early if false. Do **not** mark complete.
 
-```php
-protected function can_run(): bool {
-    return true;
-}
+**`migrations/QuizAttemptMigrator.php`** — `can_run()` = `QueryHelper::table_exists( 'tutor_quiz_attempts' )`. Guard `get_total_items()` / `get_items()`.
 
-public function schedule() {
-    if ( ! $this->can_run() ) {
-        return;
-    }
-    // existing schedule logic…
-}
+**`migrations/ProcessByWcMigrator.php`** — same with `tutor_earnings`.
 
-public function process_batch() {
-    if ( ! $this->can_run() ) {
-        return; // do NOT mark complete — tables may be created later
-    }
-    // existing process logic…
-}
-```
-
-**`migrations/QuizAttemptMigrator.php`**
-
-```php
-protected function can_run(): bool {
-    return QueryHelper::table_exists( 'tutor_quiz_attempts' );
-}
-```
-
-Also guard `get_total_items()` / `get_items()` with `can_run()` (return `0` / `array()`).
-
-**`migrations/ProcessByWcMigrator.php`**
-
-```php
-protected function can_run(): bool {
-    return QueryHelper::table_exists( 'tutor_earnings' );
-}
-```
-
-Guard `get_total_items()` / `get_items()` similarly.
-
-### Larger follow-up (optional)
-
-On network activation, run `create_database()` per blog via `switch_to_blog`, so sites that need Tutor are not left without schema.
+Optional later: on network activation, `create_database()` per blog via `switch_to_blog`.
 
 ---
 
-## Issue 4 — Missing cart tables + Site Editor / Patterns REST
+## Issue 4 — Missing cart tables + Site Editor / REST
 
-### Root cause
+1. Subsite tables never created (Issue 2).
+2. Site Editor / Patterns REST applies `the_content` → `Template::convert_static_page_to_template` → cart → `CartModel::get_cart_items`.
 
-1. Tables never created on the subsite because of Issue 2 FK name collision (`fk_tutor_cart_user_id`).
-2. Site Editor Patterns REST applies `the_content` → `Template::convert_static_page_to_template` → cart/checkout → `CartModel::get_cart_items` → missing `wp_N_tutor_carts`.
-
-`wp_N_tutor_carts` is the **correct** Multisite table name; this is not a prefix bug.
+`wp_N_tutor_carts` is the correct Multisite name.
 
 ### Fix — `classes/Template.php`
 
-In `convert_static_page_to_template()`, after the existing `wp_head` guard:
+After the `wp_head` guard in `convert_static_page_to_template()`:
 
 ```php
 if ( defined( 'REST_REQUEST' ) && REST_REQUEST ) {
@@ -236,24 +311,13 @@ if ( defined( 'REST_REQUEST' ) && REST_REQUEST ) {
 }
 ```
 
+WordPress core sets `display_errors` off for REST, so this often appears only in `debug.log`.
+
 ### Fix — `models/CartModel.php`
 
-In `get_cart_items()`, before querying:
+Before querying in `get_cart_items()`: if `tutor_carts` is missing, call `Tutor::create_database()` once; if still missing, return an empty cart (no exception).
 
-```php
-static $attempted_create_database = false;
-if ( ! QueryHelper::table_exists( 'tutor_carts' ) ) {
-    if ( ! $attempted_create_database ) {
-        $attempted_create_database = true;
-        \TUTOR\Tutor::create_database();
-    }
-    if ( ! QueryHelper::table_exists( 'tutor_carts' ) ) {
-        return $is_details ? $cart_data : $cart_data['courses']['results'];
-    }
-}
-```
-
-Requires Issue 2 (FK-free schemas) so lazy `create_database()` can succeed on Multisite.
+Requires Issue 2 so lazy create can succeed.
 
 ---
 
@@ -271,67 +335,25 @@ Requires Issue 2 (FK-free schemas) so lazy `create_database()` can succeed on Mu
 | `migrations/ProcessByWcMigrator.php` | 3 | Require `tutor_earnings` |
 | `classes/Template.php` | 4 | Skip page→template conversion on `REST_REQUEST` |
 | `models/CartModel.php` | 4 | Lazy create + empty cart if table missing |
-| `tests/unit/QueryHelperPrepareTableNameTest.php` | 1 | Unit tests |
-| `tests/bootstrap.php` | 1 | Test bootstrap |
-| `phpunit.xml.dist` | 1 | PHPUnit config |
-| `composer.json` | 1 | Optional PHPUnit require-dev |
-| `tests/MULTISITE_MIGRATION_NOTE.md` | 3 | Short note / follow-up |
-
----
-
-## Verification
-
-### Issue 1
-
-On a Multisite subsite, never query:
-
-- `wp_N_users`, `wp_N_usermeta`, `wp_N_wp_users`, `wp_N_wp_usermeta`
-
-Expected shapes:
-
-```sql
-FROM wp_N_tutor_orders o
-INNER JOIN wp_users u ON o.user_id = u.ID;
-
-FROM wp_usermeta …;
-```
-
-Run unit tests: `phpunit -c phpunit.xml.dist`
-
-### Issue 2
-
-```bash
-wp eval 'TUTOR\Tutor::create_database();' --url=<subsite-url> --allow-root
-```
-
-No empty KEY names, no `--` in CHANGE COLUMN, no TEXT default errors, no `ADD COLUMN CONSTRAINT` / duplicate FK names.  
-`SHOW TABLES LIKE 'wp_N_tutor_carts';` succeeds.
-
-### Issue 3
-
-```bash
-wp cron event run quiz_attempt_migrator --url=<blog-without-tutor-tables> --allow-root
-```
-
-No fatal / no `QueryHelper` exception for missing `tutor_quiz_attempts`.  
-On a blog **with** tables, migrator still schedules and runs.
-
-### Issue 4
-
-1. Create tables (Issue 2 recovery) on the affected blog.
-2. Reload Site Editor → Patterns — no `tutor_carts` missing-table errors.
-3. Frontend cart page still works when tables exist.
-
-### Single-site regression
-
-`users` → `{prefix}users`, Tutor tables still use `$wpdb->prefix`.
+| `tests/phpunit/QueryHelperTest.php` | 1 | Multisite + single-site `prepare_table_name()` cases |
 
 ---
 
 ## Compatibility / non-goals
 
-- Preserve single-site table-naming behavior.
-- Support custom DB prefixes via `$wpdb` (no hardcoded `wp_`).
-- Do **not** create fake global user tables per blog.
-- Do **not** keep MySQL FKs in dbDelta schemas on Multisite (constraint name collisions).
-- Optional follow-up: network-activation per-blog `create_database()` via `switch_to_blog`.
+- Preserve single-site table naming.
+- Custom DB prefixes via `$wpdb` only.
+- Do not keep MySQL FKs in dbDelta schemas on Multisite.
+- Fork display version `X.Y.Z-uniwaves`; keep Pro-facing `TUTOR_VERSION` at `X.Y.Z` if addons compare versions strictly.
+
+---
+
+## Version history
+
+| Fork | Official base | How |
+|---|---|---|
+| 4.0.4 Multisite | 4.0.4 | Original patch (`5e7cae9f4`) |
+| `multisite/v4.0.8` | 4.0.8 | Cherry-pick `5e7cae9f4` → **`037852e57`** (auto-merge). Kept 4.0.8 WithdrawModel unserialize, `Template::get_site_shell_data()`, `tutor_customers` named KEYs, `get_withdrawals_history()` join on `$wpdb->users AS user_tbl`. |
+| **`multisite/v4.0.9`** | 4.0.9 | Checked out official 4.0.9’s 16 security/hardening files onto `multisite/v4.0.8`. **Zero overlap** with `037852e57`. Version string `4.0.9-uniwaves`. |
+
+4.0.9 official delta (16 files, +136/−27): XSS / open-redirect hardening, `User::can_view_user_profile()`, lesson delete / course reorder post-type checks, runtime `window.TutorCore.drawOnImage` instead of `@TutorProQuiz`. No QueryHelper / dbDelta / migrator / Template REST / CartModel changes.

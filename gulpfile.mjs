@@ -42,6 +42,7 @@ function copy() {
         '!.github',
         '!.vscode',
         '!./readme.md',
+        '!./UPSTREAM_FIXES.md',
         '!.DS_Store',
         '!./**/.DS_Store',
         '!./LICENSE.txt',

@@ -1,5 +1,25 @@
 <img src=".github/tutor-github.png" alt="TutorLMS" width="100%"/>
 
+## Uniwaves fork (Multisite)
+
+This repository is **[mwenell/tutor](https://github.com/mwenell/tutor)**, a fork of official [themeum/tutor](https://github.com/themeum/tutor) with WordPress **Multisite** fixes. Production builds use version **`4.0.9-uniwaves`** (official 4.0.9 plus the Multisite patch set).
+
+| | |
+|---|---|
+| Current release branch | `multisite/v4.0.9` |
+| Clean official tag branch | `vendor/v4.0.9` |
+| Portable Multisite commit | `037852e57` (cherry-pick this onto the next official tag) |
+| Installable zip | `tutor-4.0.9-uniwaves.zip` |
+| Full handoff / upgrade playbook | **[UPSTREAM_FIXES.md](UPSTREAM_FIXES.md)** |
+
+**What was broken on Multisite (official 4.0.8 / 4.0.9 still have this):** blog prefix applied to global `users` / `usermeta` (`wp_N_wp_users`); `dbDelta` foreign keys that cannot be created on a second site; WP-Cron `quiz_attempt_migrator` fatal on blogs without Tutor tables; Site Editor / REST loading cart templates against missing `wp_N_tutor_carts`.
+
+**PRs back to Themeum** must target their `dev` branch. Related: [issue #2825](https://github.com/themeum/tutor/issues/2825), closed [PR #2758](https://github.com/themeum/tutor/pull/2758).
+
+To apply these fixes to a **new official version**, follow [UPSTREAM_FIXES.md — Next official version](UPSTREAM_FIXES.md#next-official-version).
+
+---
+
 ## What is Tutor LMS?
 
 Tutor LMS is a complete, feature-packed, and robust WordPress LMS plugin to easily create & sell courses online. All the features of this learning management system hit all the checkpoints for a full-fledged online course marketplace.
